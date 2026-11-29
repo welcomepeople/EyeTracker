@@ -135,6 +135,11 @@
       <AdditionalDependencies>opencv_world500.lib;dlib20.0.99_release_64bit_msvc1944.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>C:\Users\PC Ideal 037\opencv\build\x64\vc16\lib;C:\dlib-install\Release\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
+    <PostBuildEvent>
+      <Command>xcopy /y /d "C:\Users\djoks\opencv\build\x64\vc16\bin\opencv_world500.dll" "$(OutDir)"
+xcopy /y /d "$(ProjectDir)shape_predictor_68_face_landmarks.dat" "$(OutDir)"
+xcopy /y /d "$(VCToolsRedistInstallDir)x64\Microsoft.VC143.CRT\*.dll" "$(OutDir)"</Command>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="Constants.h" />
@@ -155,7 +160,11 @@
   </ItemGroup>
   <ItemGroup>
     <Image Include="EyeTracker.ico" />
+    <Image Include="Icon.ico" />
     <Image Include="small.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="shape_predictor_68_face_landmarks.dat" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

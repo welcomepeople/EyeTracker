@@ -60,5 +60,11 @@
     <Image Include="EyeTracker.ico">
       <Filter>Resource Files</Filter>
     </Image>
+    <Image Include="Icon.ico">
+      <Filter>Resource Files</Filter>
+    </Image>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="shape_predictor_68_face_landmarks.dat" />
   </ItemGroup>
 </Project>

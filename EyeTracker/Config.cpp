@@ -84,12 +84,11 @@ bool SaveConfig(const std::string& path, const CalibrationConfig& config)
 
 std::string GetConfigPath() 
 {
-	char appData[MAX_PATH];
-	DWORD n = GetEnvironmentVariableA("APPDATA", appData, MAX_PATH);
-	if (n == 0 || n >= MAX_PATH)
-		return "config.ini";
+	char path[MAX_PATH];
+	GetModuleFileNameA(nullptr, path, MAX_PATH);
 
-	std::string dir = std::string(appData) + "\\EyeTracker";
-	CreateDirectoryA(dir.c_str(), nullptr);
-	return dir + "\\config.ini";
+	std::string folder = path;
+	folder = folder.substr(0, folder.find_last_of("\\/") + 1);
+
+	return folder + "config.ini";
 }

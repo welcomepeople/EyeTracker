@@ -3,15 +3,10 @@
 #include <vector>
 #include "Config.h"
 #include <chrono>
-#include <random>
 
 constexpr int kCalibrationSteps = 5;	//broj koraka nakon "neutralnog"
-constexpr int kNeutralDotCount = 5;
-constexpr int kDotsPerMovedStep = 3;
-
-bool FitCalibration(const std::vector<cv::Point2f>& features,
-				const std::vector<cv::Point2f>& screenPts,
-				CalibrationConfig& config);
+constexpr int kNeutralDotCount = 9;
+constexpr int kDotsPerMovedStep = 5;
 
 struct HeadPose 
 { 
@@ -44,9 +39,13 @@ struct FitReport
 	bool poseCorrectionOn = false;
 };
 
-bool FitCalibration(const std::vector<CalibrationSample>& samples, int stepCount, CalibrationConfig& config, FitReport* report = nullptr);
+bool FitCalibration(const std::vector<CalibrationSample>& samples
+	, int stepCount
+	, CalibrationConfig& config
+	, FitReport* report);
 
-cv::Point2f MapGazeToScreen(const CalibrationConfig& config, cv::Point2f feature);
+void HeadCorrectionYPerTerm(const CalibrationConfig& config, const HeadPose& pose, double yShift[kPoseTerms]);
+cv::Point2f MapGazeToScreen(const CalibrationConfig& config, cv::Point2f feature, const HeadPose* pose = nullptr);
 
 class CalibrationSession
 {
@@ -84,7 +83,6 @@ private:
 	std::vector<CalibrationSample> mStepSamples;
 	std::vector<CalibrationSample> mAll;
 	std::vector<HeadPose> mStepPoses;
-	std::mt19937 mRng;
 	FitReport mReport;
 	bool mCovered[kPoseTerms] = {};
 };

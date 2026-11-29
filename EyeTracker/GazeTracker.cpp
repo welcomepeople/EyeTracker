@@ -13,6 +13,19 @@
 
 static std::atomic<bool> gRunning{ false };
 static std::thread gCaptureThread;
+static std::atomic<bool> gDebugVisible{ true };
+static std::atomic<bool> gCalibrateRequest{ false };
+
+void ToggleDebugWindow()
+{
+	bool expected = gDebugVisible.load();
+	while (!gDebugVisible.compare_exchange_weak(expected, !expected))
+	{
+	}
+}
+
+bool IsDebugWindowVisible() { return gDebugVisible.load(); }
+void RequestCalibration() { gCalibrateRequest = true; }
 
 static dlib::array2d<dlib::bgr_pixel> MatToDlib(const cv::Mat& mat) {
 
@@ -410,6 +423,10 @@ static void CaptureLoop(HWND targetWindow) {
 	bool f9WasPressed = false;
 	cv::Point2f dotSmoothed(-1, -1);
 
+	bool debugWasVisible = true;
+	bool f8WasDown = false;
+	const char* kDebugWindowName = "Camera Debug";
+
 	if (!config.calibrated)
 		SetOverlayText("Pritisni F9 za kalibraciju");
 
@@ -433,13 +450,14 @@ static void CaptureLoop(HWND targetWindow) {
 			continue;
 
 		bool f9Press = (GetAsyncKeyState(VK_F9) & 0x8000) != 0;
-		if (f9Press && !f9WasPressed && !session.Active())
+		bool calibrateClicked = gCalibrateRequest.exchange(false);
+		if (((f9Press && !f9WasPressed) || calibrateClicked) && !session.Active())
 		{
 			session.Start(screenW, screenH);
 			SetGazePoint(-1000, -1000); //sakrij crvenu tackicu
 		}
-
 		f9WasPressed = f9Press;
+
 		if (session.Active() && (GetAsyncKeyState(VK_ESCAPE) & 0x8000))
 		{
 			session.Cancel();
@@ -449,6 +467,18 @@ static void CaptureLoop(HWND targetWindow) {
 		bool spaceDown = (GetAsyncKeyState(VK_SPACE) & 0x8000) != 0;
 		bool spacePressed = spaceDown && !spaceWasDown;
 		spaceWasDown = spaceDown;
+
+		bool f8Down = (GetAsyncKeyState(VK_F8) & 0x8000) != 0;
+		if (f8Down && !f8WasDown)
+		{
+			ToggleDebugWindow();
+			SetOverlayText(IsDebugWindowVisible() ? "Debug camera: ON" : "Debug Camera: OFF", 1500);
+		}
+		f8WasDown = f8Down;
+		const bool debugVisible = gDebugVisible.load();
+		if (debugWasVisible && !debugVisible)
+			cv::destroyWindow(kDebugWindowName);
+		debugWasVisible = debugVisible;
 
 		double scale = 0.5;
 		cv::resize(frame, small, cv::Size(), scale, scale);
@@ -522,6 +552,16 @@ static void CaptureLoop(HWND targetWindow) {
 					smoothPose.pitch += a * (headPose.pitch - smoothPose.pitch);
 					smoothPose.roll += a * (headPose.roll - smoothPose.roll);
 				}
+
+				/*double yShift[kPoseTerms];
+				HeadCorrectionYPerTerm(config, smoothPose, yShift);
+				for (int j = 0; j < kPoseTerms; j++)
+				{
+					char text[64];
+					sprintf_s(text, "term %d: %+.0f px", j, yShift[j]);
+					cv::putText(frame, text, cv::Point(10, 120 + j * 22),
+						cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0, 255, 0), 2);
+				}*/
 			}
 
 			//char buffer[200];
@@ -563,23 +603,33 @@ static void CaptureLoop(HWND targetWindow) {
 		}
 		else if (config.calibrated && hasFeature)
 		{
-			cv::Point2f target = MapGazeToScreen(config, smoothFeature);
+			cv::Point2f target = MapGazeToScreen(config, smoothFeature, &smoothPose);
 
 			if (dotSmoothed.x < 0)
 				dotSmoothed = target;
 			else
-				dotSmoothed = dotSmoothed * 0.8f + target * 0.2f;
+				dotSmoothed = dotSmoothed * 0.75f + target * 0.25f;
 
 			SetGazePoint((int)dotSmoothed.x, (int)dotSmoothed.y);
+			//SetGazePoint((int)target.x, (int)target.y);
+			if (debugVisible)
+			{
+				char buf[160];
+				sprintf_s(buf, "gaze: x=%.2f, y=%.2f", dotSmoothed.x, dotSmoothed.y);
+				cv::putText(frame, buf, cv::Point(10, 30), cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(30, 100, 30), 2);
+			}
+
 		}
 
-		cv::imshow("Camera Debug", frame);
+		if (debugVisible)
+			cv::imshow(kDebugWindowName, frame);
 		cv::waitKey(1);
 		
 		InvalidateRect(targetWindow, nullptr, FALSE);
 	}
 
-	cv::destroyWindow("Camera Debug");
+	if (debugWasVisible)
+		cv::destroyWindow(kDebugWindowName);
 }
 
 void StartCapture(HWND targetWindow) {

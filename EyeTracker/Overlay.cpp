@@ -3,8 +3,8 @@
 #include <mutex>
 #include <vector>
 
-static std::atomic<int> gGazeX{ 0 };
-static std::atomic<int> gGazeY{ 0 };
+static std::atomic<int> gGazeX{ -1000 };
+static std::atomic<int> gGazeY{ -1000 };
 static HBRUSH bgBrush = CreateSolidBrush(TRANSPARENT_COLOR);
 static HBRUSH redBrush = CreateSolidBrush(RGB(255, 0, 0));
 
@@ -31,7 +31,7 @@ void PaintGazeMarker(HDC hdc, RECT clientRect)
 
 	int x = gGazeX.load();
 	int y = gGazeY.load();
-	int radius = 10;
+	int radius = 20;
 
     // crveni kruzic
     HBRUSH oldBrush = (HBRUSH)SelectObject(hdc, redBrush);
@@ -128,9 +128,21 @@ void PaintCalibration(HDC hdc, RECT clientRect)
         );
         HFONT oldFont = (HFONT)SelectObject(hdc, font);
         SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, RGB(255, 255, 255));
         RECT r = clientRect;
         r.top = 10;
+        SetTextColor(hdc, RGB(15, 15, 15));
+        for (int dy = -2; dy <= 2; dy += 2)
+        {
+            for (int dx = -2; dx <= 2; dx += 2)
+            {
+                if (dx == 0 && dy == 0)
+                    continue;
+                RECT shifted = r;
+                OffsetRect(&shifted, dx, dy);
+                DrawTextA(hdc, text.c_str(), -1, &shifted, DT_CENTER | DT_TOP | DT_WORDBREAK);
+            }
+        }
+        SetTextColor(hdc, RGB(0, 220, 255));
         DrawTextA(hdc, text.c_str(), -1, &r, DT_CENTER | DT_TOP | DT_WORDBREAK);
         SelectObject(hdc, oldFont);
         DeleteObject(font);

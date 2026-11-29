@@ -2,6 +2,7 @@
 //
 
 #include "framework.h"
+#include <shellapi.h>
 #include "EyeTracker.h"
 
 #include <opencv2/opencv.hpp>
@@ -15,6 +16,62 @@
 HINSTANCE hInst;                                // current instance
 WCHAR szTitle[MAX_LOADSTRING];                  // The title bar text
 WCHAR szWindowClass[MAX_LOADSTRING];            // the main window class name
+#define WM_TRAYICON (WM_APP + 1)
+#define ID_TRAY_DEBUG 40001
+#define ID_TRAY_CALIBRATE 40002
+#define ID_TRAY_EXIT 40003
+
+static const UINT kTrayIconId = 1;
+static UINT gTaskbarCreatedMessage = 0;
+
+static void AddTrayIcon(HWND hWnd)
+{
+    NOTIFYICONDATAW nid = {};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = hWnd;
+    nid.uID = kTrayIconId;
+    nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    nid.uCallbackMessage = WM_TRAYICON;
+    nid.hIcon = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(IDI_SMALL), IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
+    wcscpy_s(nid.szTip, L"Eye Tracker");
+    Shell_NotifyIconW(NIM_ADD, &nid);
+}
+
+static void RemoveTrayIcon(HWND hWnd)
+{
+    NOTIFYICONDATAW nid = {};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = hWnd;
+    nid.uID = kTrayIconId;
+    Shell_NotifyIconW(NIM_DELETE, &nid);
+}
+
+static void ShowTrayMenu(HWND hWnd)
+{
+    HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING | (IsDebugWindowVisible() ? MF_CHECKED : MF_UNCHECKED),
+        ID_TRAY_DEBUG, L"Debugging Window");
+    AppendMenuW(menu, MF_STRING, ID_TRAY_CALIBRATE, L"Calibrate");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, ID_TRAY_EXIT, L"Exit");
+
+    POINT cursor;
+    GetCursorPos(&cursor);
+
+    SetForegroundWindow(hWnd);      // without this the menu does not close when you click elsewhere
+    int command = (int)TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
+        cursor.x, cursor.y, 0, hWnd, nullptr);
+    PostMessage(hWnd, WM_NULL, 0, 0);
+    DestroyMenu(menu);
+
+    switch (command)
+    {
+    case ID_TRAY_DEBUG:     ToggleDebugWindow();    break;
+    case ID_TRAY_CALIBRATE: RequestCalibration();   break;
+    case ID_TRAY_EXIT:      DestroyWindow(hWnd);    break;
+    }
+}
 
 // Forward declarations of functions included in this code module:
 ATOM                MyRegisterClass(HINSTANCE hInstance);
@@ -104,7 +161,7 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
    
    int screenW = GetSystemMetrics(SM_CXSCREEN);
    int screenH = GetSystemMetrics(SM_CYSCREEN);
-   DWORD exStyle = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW;
+   DWORD exStyle = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_APPWINDOW;
    DWORD style = WS_POPUP;
 
   /* HWND hWnd1 = CreateWindowW(
@@ -132,6 +189,9 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
 
    SetLayeredWindowAttributes(hWnd, TRANSPARENT_COLOR, 0, LWA_COLORKEY);
 
+   gTaskbarCreatedMessage = RegisterWindowMessageW(L"TaskbarCreated");
+   AddTrayIcon(hWnd);
+
    StartCapture(hWnd);
 
    ShowWindow(hWnd, nCmdShow);
@@ -152,6 +212,11 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
 //
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
+    if (message == gTaskbarCreatedMessage && gTaskbarCreatedMessage != 0)
+    {
+        AddTrayIcon(hWnd);
+        return 0;
+    }
     switch (message)
     {
     case WM_COMMAND:
@@ -164,6 +229,15 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
                 DialogBox(hInst, MAKEINTRESOURCE(IDD_ABOUTBOX), hWnd, About);
                 break;
             case IDM_EXIT:
+                DestroyWindow(hWnd);
+                break;
+            case ID_TRAY_DEBUG:
+                ToggleDebugWindow();
+                break;
+            case ID_TRAY_CALIBRATE:
+                RequestCalibration();
+                break;
+            case ID_TRAY_EXIT:
                 DestroyWindow(hWnd);
                 break;
             default:
@@ -179,20 +253,38 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
             RECT rect;
             GetClientRect(hWnd, &rect);
 
-            PaintBackground(hdc, rect);
-            PaintGazeMarker(hdc, rect);
-            PaintCalibration(hdc, rect);
+            HDC memoryDC = CreateCompatibleDC(hdc);
+            HBITMAP memoryBitmap = CreateCompatibleBitmap(hdc, rect.right, rect.bottom);
+            HBITMAP oldBitmap = (HBITMAP)SelectObject(memoryDC, memoryBitmap);
+
+            PaintBackground(memoryDC, rect);
+            PaintGazeMarker(memoryDC, rect);
+            PaintCalibration(memoryDC, rect);
+
+            BitBlt(hdc, 0, 0, rect.right, rect.bottom, memoryDC, 0, 0, SRCCOPY);
+
+            SelectObject(memoryDC, oldBitmap);
+            DeleteObject(memoryBitmap);
+            DeleteDC(memoryDC);
 
             EndPaint(hWnd, &ps);
         }
         break;
     case WM_DESTROY:
+        RemoveTrayIcon(hWnd);
         StopCapture();
         CleanupOverlay();
         PostQuitMessage(0);
         break;
     case WM_ERASEBKGND:
         return 1;
+    case WM_TRAYICON:
+        if (lParam == WM_RBUTTONUP)
+            ShowTrayMenu(hWnd);
+        break;
+    case WM_SYSCOMMAND:
+            if ((wParam & 0xFFF0) == SC_MINIMIZE)
+                break;
     default:
         return DefWindowProc(hWnd, message, wParam, lParam);
     }
